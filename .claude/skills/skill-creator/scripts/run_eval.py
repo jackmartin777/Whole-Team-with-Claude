@@ -9,8 +9,10 @@ import argparse
 import json
 import os
 import select
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -47,10 +49,20 @@ def run_single_query(
     Uses --include-partial-messages to detect triggering early from
     stream events (content_block_start) rather than waiting for the
     full assistant message, which only arrives after tool execution.
+
+    Each worker runs in its OWN isolated project directory (a fresh temp dir
+    with its own .claude/commands). This prevents concurrent workers from
+    discovering each other's command files: if workers shared one
+    .claude/commands directory, a `claude -p` process could invoke a sibling
+    worker's identically-described command, whose name this worker does not
+    match, causing a genuine trigger to be recorded as a false negative.
     """
     unique_id = uuid.uuid4().hex[:8]
     clean_name = f"{skill_name}-skill-{unique_id}"
-    project_commands_dir = Path(project_root) / ".claude" / "commands"
+    # Isolated project directory for this worker, created under the real
+    # project root so temp artifacts stay co-located and are easy to clean up.
+    worker_project_dir = Path(tempfile.mkdtemp(prefix="skill-eval-", dir=project_root))
+    project_commands_dir = worker_project_dir / ".claude" / "commands"
     command_file = project_commands_dir / f"{clean_name}.md"
 
     try:
@@ -86,7 +98,7 @@ def run_single_query(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            cwd=project_root,
+            cwd=str(worker_project_dir),
             env=env,
         )
 
@@ -177,8 +189,9 @@ def run_single_query(
 
         return triggered
     finally:
-        if command_file.exists():
-            command_file.unlink()
+        # Remove the worker's entire isolated project directory (command file
+        # included), matching the previous per-file cleanup semantics.
+        shutil.rmtree(worker_project_dir, ignore_errors=True)
 
 
 def run_eval(

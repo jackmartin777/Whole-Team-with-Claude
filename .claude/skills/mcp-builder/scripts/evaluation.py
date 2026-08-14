@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import json
 import re
+import shlex
 import sys
 import time
 import traceback
@@ -83,6 +84,25 @@ def extract_xml_content(text: str, tag: str) -> str | None:
     return matches[-1].strip() if matches else None
 
 
+def serialize_tool_result(content: Any) -> Any:
+    """Serialize MCP SDK content blocks into JSON-native structures.
+
+    ``connection.call_tool`` returns ``result.content``, a list of SDK
+    content-block model objects (e.g. TextContent). These are not JSON-native,
+    so serialize each block (via pydantic ``model_dump``) before dumping.
+    """
+    blocks = content if isinstance(content, list) else [content]
+    serialized = []
+    for block in blocks:
+        if hasattr(block, "model_dump"):
+            serialized.append(block.model_dump(mode="json"))
+        elif isinstance(block, (dict, list, str, int, float, bool)) or block is None:
+            serialized.append(block)
+        else:
+            serialized.append(str(block))
+    return serialized
+
+
 async def agent_loop(
     client: Anthropic,
     model: str,
@@ -107,31 +127,34 @@ async def agent_loop(
     tool_metrics = {}
 
     while response.stop_reason == "tool_use":
-        tool_use = next(block for block in response.content if block.type == "tool_use")
-        tool_name = tool_use.name
-        tool_input = tool_use.input
+        tool_results = []
+        for tool_use in [block for block in response.content if block.type == "tool_use"]:
+            tool_name = tool_use.name
+            tool_input = tool_use.input
 
-        tool_start_ts = time.time()
-        try:
-            tool_result = await connection.call_tool(tool_name, tool_input)
-            tool_response = json.dumps(tool_result) if isinstance(tool_result, (dict, list)) else str(tool_result)
-        except Exception as e:
-            tool_response = f"Error executing tool {tool_name}: {str(e)}\n"
-            tool_response += traceback.format_exc()
-        tool_duration = time.time() - tool_start_ts
+            tool_start_ts = time.time()
+            try:
+                tool_result = await connection.call_tool(tool_name, tool_input)
+                tool_response = json.dumps(serialize_tool_result(tool_result))
+            except Exception as e:
+                tool_response = f"Error executing tool {tool_name}: {str(e)}\n"
+                tool_response += traceback.format_exc()
+            tool_duration = time.time() - tool_start_ts
 
-        if tool_name not in tool_metrics:
-            tool_metrics[tool_name] = {"count": 0, "durations": []}
-        tool_metrics[tool_name]["count"] += 1
-        tool_metrics[tool_name]["durations"].append(tool_duration)
+            if tool_name not in tool_metrics:
+                tool_metrics[tool_name] = {"count": 0, "durations": []}
+            tool_metrics[tool_name]["count"] += 1
+            tool_metrics[tool_name]["durations"].append(tool_duration)
 
-        messages.append({
-            "role": "user",
-            "content": [{
+            tool_results.append({
                 "type": "tool_result",
                 "tool_use_id": tool_use.id,
                 "content": tool_response,
-            }]
+            })
+
+        messages.append({
+            "role": "user",
+            "content": tool_results,
         })
 
         response = await asyncio.to_thread(
@@ -309,7 +332,7 @@ async def main():
         epilog="""
 Examples:
   # Evaluate a local stdio MCP server
-  python evaluation.py -t stdio -c python -a my_server.py eval.xml
+  python evaluation.py -t stdio -c python -a "my_server.py" eval.xml
 
   # Evaluate an SSE MCP server
   python evaluation.py -t sse -u https://example.com/mcp -H "Authorization: Bearer token" eval.xml
@@ -325,12 +348,12 @@ Examples:
 
     stdio_group = parser.add_argument_group("stdio options")
     stdio_group.add_argument("-c", "--command", help="Command to run MCP server (stdio only)")
-    stdio_group.add_argument("-a", "--args", nargs="+", help="Arguments for the command (stdio only)")
-    stdio_group.add_argument("-e", "--env", nargs="+", help="Environment variables in KEY=VALUE format (stdio only)")
+    stdio_group.add_argument("-a", "--args", help="Arguments for the command as a single quoted, space-separated string, e.g. -a 'my_server.py --port 8080' (stdio only)")
+    stdio_group.add_argument("-e", "--env", action="append", default=[], help="Environment variable in KEY=VALUE format (stdio only); repeat for multiple")
 
     remote_group = parser.add_argument_group("sse/http options")
     remote_group.add_argument("-u", "--url", help="MCP server URL (sse/http only)")
-    remote_group.add_argument("-H", "--header", nargs="+", dest="headers", help="HTTP headers in 'Key: Value' format (sse/http only)")
+    remote_group.add_argument("-H", "--header", action="append", default=[], dest="headers", help="HTTP header in 'Key: Value' format (sse/http only); repeat for multiple")
 
     parser.add_argument("-o", "--output", type=Path, help="Output file for evaluation report (default: stdout)")
 
@@ -342,12 +365,13 @@ Examples:
 
     headers = parse_headers(args.headers) if args.headers else None
     env_vars = parse_env_vars(args.env) if args.env else None
+    command_args = shlex.split(args.args) if args.args else None
 
     try:
         connection = create_connection(
             transport=args.transport,
             command=args.command,
-            args=args.args,
+            args=command_args,
             env=env_vars,
             url=args.url,
             headers=headers,

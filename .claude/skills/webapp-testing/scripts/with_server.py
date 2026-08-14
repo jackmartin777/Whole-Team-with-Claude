@@ -20,10 +20,29 @@ import time
 import sys
 import argparse
 
-def is_server_ready(port, timeout=30):
-    """Wait for server to be ready by polling the port."""
+def is_port_in_use(port):
+    """Return True if something is already listening on the port."""
+    try:
+        with socket.create_connection(('localhost', port), timeout=1):
+            return True
+    except (socket.error, ConnectionRefusedError):
+        return False
+
+
+def is_server_ready(port, process, timeout=30):
+    """Wait for server to be ready by polling the port.
+
+    Also fail fast if the launched child process exits before the port
+    becomes reachable, so we never connect to a pre-existing listener.
+    """
     start_time = time.time()
     while time.time() - start_time < timeout:
+        exit_code = process.poll()
+        if exit_code is not None:
+            raise RuntimeError(
+                f"Server process exited early with code {exit_code} "
+                f"before port {port} became ready"
+            )
         try:
             with socket.create_connection(('localhost', port), timeout=1):
                 return True
@@ -65,18 +84,28 @@ def main():
         for i, server in enumerate(servers):
             print(f"Starting server {i+1}/{len(servers)}: {server['cmd']}")
 
-            # Use shell=True to support commands with cd and &&
+            # Fail clearly if the port is already occupied, otherwise we might
+            # connect to a stranger's listener and test the wrong app.
+            if is_port_in_use(server['port']):
+                raise RuntimeError(
+                    f"Port {server['port']} is already in use before starting server "
+                    f"{i+1}; refusing to launch to avoid testing the wrong app"
+                )
+
+            # Use shell=True to support commands with cd and &&.
+            # Inherit stdout/stderr so server logs stay visible and the OS pipe
+            # buffers can never fill up and block a verbose server.
             process = subprocess.Popen(
                 server['cmd'],
                 shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stdout=None,
+                stderr=None
             )
             server_processes.append(process)
 
             # Wait for this server to be ready
             print(f"Waiting for server on port {server['port']}...")
-            if not is_server_ready(server['port'], timeout=args.timeout):
+            if not is_server_ready(server['port'], process, timeout=args.timeout):
                 raise RuntimeError(f"Server failed to start on port {server['port']} within {args.timeout}s")
 
             print(f"Server ready on port {server['port']}")

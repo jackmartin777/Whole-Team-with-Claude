@@ -91,7 +91,18 @@ def package_skill(skill_path, output_dir=None):
         with zipfile.ZipFile(skill_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
             # Walk through the skill directory, excluding build artifacts
             for file_path in skill_path.rglob('*'):
+                # Skip symlinks: is_file() follows them, which would let a
+                # symlink pointing outside the skill root pull an external
+                # file's contents into the archive under an internal path.
+                if file_path.is_symlink():
+                    print(f"  Skipped (symlink): {file_path.relative_to(skill_path.parent)}")
+                    continue
                 if not file_path.is_file():
+                    continue
+                # Defense in depth: ensure the resolved path stays within the
+                # resolved skill root before reading/adding it.
+                if not file_path.resolve().is_relative_to(skill_path):
+                    print(f"  Skipped (outside skill root): {file_path.relative_to(skill_path.parent)}")
                     continue
                 arcname = file_path.relative_to(skill_path.parent)
                 if should_exclude(arcname):

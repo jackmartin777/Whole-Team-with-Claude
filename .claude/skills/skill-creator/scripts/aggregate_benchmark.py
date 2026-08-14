@@ -133,25 +133,34 @@ def load_run_results(benchmark_dir: Path) -> dict:
                     "total": grading.get("summary", {}).get("total", 0),
                 }
 
-                # Extract timing — check grading.json first, then sibling timing.json
+                # Extract timing — check grading.json first, then sibling
+                # timing.json. Read each field independently: duration and
+                # token count may each live in either file, so a present
+                # duration must not suppress reading the token count.
                 timing = grading.get("timing", {})
                 result["time_seconds"] = timing.get("total_duration_seconds", 0.0)
+                result["tokens"] = timing.get("total_tokens", 0)
                 timing_file = run_dir / "timing.json"
-                if result["time_seconds"] == 0.0 and timing_file.exists():
+                if (not result["time_seconds"] or not result["tokens"]) and timing_file.exists():
                     try:
                         with open(timing_file) as tf:
                             timing_data = json.load(tf)
-                        result["time_seconds"] = timing_data.get("total_duration_seconds", 0.0)
-                        result["tokens"] = timing_data.get("total_tokens", 0)
+                        if not result["time_seconds"]:
+                            result["time_seconds"] = timing_data.get("total_duration_seconds", 0.0)
+                        if not result["tokens"]:
+                            result["tokens"] = timing_data.get("total_tokens", 0)
                     except json.JSONDecodeError:
                         pass
 
                 # Extract metrics if available
                 metrics = grading.get("execution_metrics", {})
                 result["tool_calls"] = metrics.get("total_tool_calls", 0)
-                if not result.get("tokens"):
-                    result["tokens"] = metrics.get("output_chars", 0)
                 result["errors"] = metrics.get("errors_encountered", 0)
+                # output_chars is NOT a token count. When a real token value is
+                # unavailable, record output_chars under its own label rather
+                # than substituting it as if it were tokens.
+                if not result.get("tokens"):
+                    result["output_chars"] = metrics.get("output_chars", 0)
 
                 # Extract expectations — viewer requires fields: text, passed, evidence
                 raw_expectations = grading.get("expectations", [])
@@ -260,6 +269,35 @@ def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: st
         for r in config
     ))
 
+    # Derive the actual number of runs per configuration from the discovered
+    # run data rather than assuming a fixed count (layouts may use 1, 2, or 3
+    # runs). Count runs per (config, eval); collapse to a single integer only
+    # when every configuration used the same number of runs, otherwise report
+    # each configuration's count explicitly.
+    per_config_counts: dict = {}
+    for config, config_runs in results.items():
+        counts_by_eval: dict = {}
+        for r in config_runs:
+            counts_by_eval[r["eval_id"]] = counts_by_eval.get(r["eval_id"], 0) + 1
+        counts = sorted(set(counts_by_eval.values()))
+        if len(counts) == 1:
+            per_config_counts[config] = counts[0]
+        elif counts:
+            per_config_counts[config] = counts  # varies across evals
+        else:
+            per_config_counts[config] = 0
+
+    distinct_counts = {
+        tuple(v) if isinstance(v, list) else v
+        for v in per_config_counts.values()
+    }
+    if len(distinct_counts) == 1:
+        runs_per_configuration = next(iter(per_config_counts.values()))
+    elif per_config_counts:
+        runs_per_configuration = per_config_counts
+    else:
+        runs_per_configuration = 0
+
     benchmark = {
         "metadata": {
             "skill_name": skill_name or "<skill-name>",
@@ -268,7 +306,7 @@ def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: st
             "analyzer_model": "<model-name>",
             "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "evals_run": eval_ids,
-            "runs_per_configuration": 3
+            "runs_per_configuration": runs_per_configuration
         },
         "runs": runs,
         "run_summary": run_summary,
@@ -290,12 +328,22 @@ def generate_markdown(benchmark: dict) -> str:
     label_a = config_a.replace("_", " ").title()
     label_b = config_b.replace("_", " ").title()
 
+    # Render the run count from actual data; report per-configuration counts
+    # explicitly when they differ rather than asserting a single number.
+    rpc = metadata.get("runs_per_configuration", 0)
+    if isinstance(rpc, dict):
+        runs_label = "runs per configuration: " + ", ".join(
+            f"{k}: {v}" for k, v in rpc.items()
+        )
+    else:
+        runs_label = f"{rpc} runs each per configuration"
+
     lines = [
         f"# Skill Benchmark: {metadata['skill_name']}",
         "",
         f"**Model**: {metadata['executor_model']}",
         f"**Date**: {metadata['timestamp']}",
-        f"**Evals**: {', '.join(map(str, metadata['evals_run']))} ({metadata['runs_per_configuration']} runs each per configuration)",
+        f"**Evals**: {', '.join(map(str, metadata['evals_run']))} ({runs_label})",
         "",
         "## Summary",
         "",
