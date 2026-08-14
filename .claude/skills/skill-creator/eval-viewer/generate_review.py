@@ -57,7 +57,7 @@ def find_runs(workspace: Path) -> list[dict]:
     """Recursively find directories that contain an outputs/ subdirectory."""
     runs: list[dict] = []
     _find_runs_recursive(workspace, workspace, runs)
-    runs.sort(key=lambda r: (r.get("eval_id", float("inf")), r["id"]))
+    runs.sort(key=lambda r: (r["eval_id"] if r.get("eval_id") is not None else float("inf"), r["id"]))
     return runs
 
 
@@ -144,10 +144,24 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     }
 
 
+MAX_EMBED_BYTES = 25 * 1024 * 1024
+
+
 def embed_file(path: Path) -> dict:
     """Read a file and return an embedded representation."""
     ext = path.suffix.lower()
     mime = get_mime_type(path)
+
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    if size > MAX_EMBED_BYTES:
+        return {
+            "name": path.name,
+            "type": "too_large",
+            "content": f"(File too large to embed: {size} bytes)",
+        }
 
     if ext in TEXT_EXTENSIONS:
         try:
@@ -428,8 +442,8 @@ def main() -> None:
         port = server.server_address[1]
 
     url = f"http://localhost:{port}"
-    print(f"\n  Eval Viewer")
-    print(f"  ─────────────────────────────────")
+    print("\n  Eval Viewer")
+    print("  ─────────────────────────────────")
     print(f"  URL:       {url}")
     print(f"  Workspace: {workspace}")
     print(f"  Feedback:  {feedback_path}")
@@ -437,7 +451,7 @@ def main() -> None:
         print(f"  Previous:  {args.previous_workspace} ({len(previous)} runs)")
     if benchmark_path:
         print(f"  Benchmark: {benchmark_path}")
-    print(f"\n  Press Ctrl+C to stop.\n")
+    print("\n  Press Ctrl+C to stop.\n")
 
     webbrowser.open(url)
 

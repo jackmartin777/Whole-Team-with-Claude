@@ -189,7 +189,12 @@ def aggregate_results(results: dict) -> dict:
     Returns run_summary with stats for each configuration and delta.
     """
     run_summary = {}
-    configs = list(results.keys())
+    # Order configs so a skill-enabled (primary) config comes first. Directory
+    # insertion order is alphabetical and only happens to put the primary first
+    # for with_skill/without_skill and new_skill/old_skill; for other baseline
+    # names (e.g. "baseline") it inverts, flipping the delta sign.
+    PRIMARY_NAMES = ("with_skill", "new_skill")
+    configs = sorted(results.keys(), key=lambda c: (c not in PRIMARY_NAMES, c))
 
     for config in configs:
         runs = results.get(config, [])

@@ -126,7 +126,19 @@ async def agent_loop(
 
     tool_metrics = {}
 
+    # Cap the number of tool-use rounds so a misbehaving server/model cannot
+    # spin the loop indefinitely and exhaust API cost/runtime.
+    MAX_TOOL_ROUNDS = 50
+    tool_rounds = 0
+
     while response.stop_reason == "tool_use":
+        if tool_rounds >= MAX_TOOL_ROUNDS:
+            print(
+                f"Reached maximum tool rounds ({MAX_TOOL_ROUNDS}); stopping agent loop.",
+                file=sys.stderr,
+            )
+            break
+        tool_rounds += 1
         tool_results = []
         for tool_use in [block for block in response.content if block.type == "tool_use"]:
             tool_name = tool_use.name
@@ -137,8 +149,12 @@ async def agent_loop(
                 tool_result = await connection.call_tool(tool_name, tool_input)
                 tool_response = json.dumps(serialize_tool_result(tool_result))
             except Exception as e:
-                tool_response = f"Error executing tool {tool_name}: {str(e)}\n"
-                tool_response += traceback.format_exc()
+                # Log the full traceback locally only; never send it to the
+                # model, as it may contain local paths, credentials, or raw
+                # service responses.
+                print(f"Error executing tool {tool_name}:", file=sys.stderr)
+                traceback.print_exc()
+                tool_response = f"Error executing tool {tool_name}: {type(e).__name__}"
             tool_duration = time.time() - tool_start_ts
 
             if tool_name not in tool_metrics:

@@ -388,11 +388,25 @@ Add a CHARACTER_LIMIT constant to prevent overwhelming responses:
 export const CHARACTER_LIMIT = 25000;  // Maximum response size in characters
 
 async function searchTool(params: SearchInput) {
-  let result = generateResponse(data);
+  const data = await performSearch(params);  // array of result items
+
+  // Build an explicit response object BEFORE the truncation branch so it has
+  // a concrete value to mutate and the final JSON.stringify always serializes
+  // a defined object.
+  const response: {
+    data: typeof data;
+    truncated: boolean;
+    truncation_message?: string;
+  } = {
+    data,
+    truncated: false
+  };
+
+  let result = JSON.stringify(response, null, 2);
 
   // Check character limit and truncate if needed
   if (result.length > CHARACTER_LIMIT) {
-    const truncatedData = data.slice(0, Math.max(1, data.length / 2));
+    const truncatedData = data.slice(0, Math.max(1, Math.floor(data.length / 2)));
     response.data = truncatedData;
     response.truncated = true;
     response.truncation_message =
