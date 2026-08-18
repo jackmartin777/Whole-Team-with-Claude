@@ -1,0 +1,58 @@
+<!--
+  TEMPLATE - PLACEHOLDER EVALUATION TASKS.
+
+  These qa_pairs are placeholders. Replace each one with a real task for the
+  target MCP server's READ-ONLY tools before running the evaluation. Every task
+  MUST require calling at least one server tool to answer (do not use questions
+  that a model can answer from general knowledge without a tool call). The
+  expected <answer> must be the value produced by that tool call for a known,
+  stable fixture in the server's data.
+
+  Keep this exact XML structure: an <evaluation> root containing <qa_pair>
+  elements, each with one <question> and one <answer>.
+
+  Replace the <resource>, <tool_name>, <entity>, <field>, and ID placeholders
+  below with names from your server's actual tools and data.
+-->
+<evaluation>
+   <qa_pair>
+      <question>List the available &lt;resource&gt; using the &lt;list_tool_name&gt; tool and report how many there are.</question>
+      <answer>REPLACE_WITH_EXPECTED_COUNT</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Retrieve &lt;entity&gt; with id &lt;ID&gt; using the &lt;get_tool_name&gt; tool and report the value of its &lt;field&gt; field.</question>
+      <answer>REPLACE_WITH_EXPECTED_FIELD_VALUE</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Search &lt;resource&gt; for entries matching &lt;query&gt; using the &lt;search_tool_name&gt; tool and report the id of the first result.</question>
+      <answer>REPLACE_WITH_EXPECTED_ID</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Using the &lt;list_tool_name&gt; tool, report the name of the most recently created &lt;entity&gt;.</question>
+      <answer>REPLACE_WITH_EXPECTED_NAME</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Retrieve &lt;entity&gt; with id &lt;ID&gt; using the &lt;get_tool_name&gt; tool and report the status shown in its &lt;status_field&gt; field.</question>
+      <answer>REPLACE_WITH_EXPECTED_STATUS</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Using the &lt;list_tool_name&gt; tool with a filter of &lt;filter_value&gt;, report how many &lt;resource&gt; match.</question>
+      <answer>REPLACE_WITH_EXPECTED_FILTERED_COUNT</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Retrieve the details of &lt;entity&gt; named &lt;name&gt; using the &lt;get_tool_name&gt; tool and report the value of its &lt;field&gt; field.</question>
+      <answer>REPLACE_WITH_EXPECTED_FIELD_VALUE</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>List all &lt;child_resource&gt; belonging to &lt;parent_entity&gt; with id &lt;ID&gt; using the &lt;list_child_tool_name&gt; tool and report how many there are.</question>
+      <answer>REPLACE_WITH_EXPECTED_CHILD_COUNT</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Search &lt;resource&gt; for entries matching &lt;query&gt; using the &lt;search_tool_name&gt; tool and report how many results are returned.</question>
+      <answer>REPLACE_WITH_EXPECTED_RESULT_COUNT</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Retrieve &lt;entity&gt; with id &lt;ID&gt; using the &lt;get_tool_name&gt; tool and report the value of its &lt;timestamp_field&gt; field.</question>
+      <answer>REPLACE_WITH_EXPECTED_TIMESTAMP</answer>
+   </qa_pair>
+</evaluation>
