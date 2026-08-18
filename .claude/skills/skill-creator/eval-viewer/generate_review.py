@@ -291,8 +291,11 @@ def generate_html(
     data_json = json.dumps(embedded)
     # Escape so the serialized data can never break out of the wrapping
     # <script> context (e.g. a literal "</script>" inside embedded output text).
+    # Use JavaScript unicode escapes (NOT HTML entities): these are valid JSON
+    # string escapes that JSON.parse decodes back to the original characters, so
+    # embedded values are preserved exactly while "</script>" can never appear.
     data_json = (
-        data_json.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        data_json.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     )
 
     return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")

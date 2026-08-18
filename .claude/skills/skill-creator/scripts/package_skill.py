@@ -104,6 +104,11 @@ def package_skill(skill_path, output_dir=None):
                 if not file_path.resolve().is_relative_to(skill_path):
                     print(f"  Skipped (outside skill root): {file_path.relative_to(skill_path.parent)}")
                     continue
+                # Never add the archive we are currently writing (can happen
+                # when output_dir/cwd is the skill root); it would read and
+                # write the same file and can leave a partial archive.
+                if file_path.resolve() == skill_filename.resolve():
+                    continue
                 arcname = file_path.relative_to(skill_path.parent)
                 if should_exclude(arcname):
                     print(f"  Skipped: {arcname}")

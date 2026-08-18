@@ -381,7 +381,10 @@ Examples:
 
     headers = parse_headers(args.headers) if args.headers else None
     env_vars = parse_env_vars(args.env) if args.env else None
-    command_args = shlex.split(args.args) if args.args else None
+    try:
+        command_args = shlex.split(args.args) if args.args else None
+    except ValueError as e:
+        parser.error(f"Invalid --args value: {e}")
 
     try:
         connection = create_connection(
